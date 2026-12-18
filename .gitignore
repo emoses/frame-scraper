@@ -7,3 +7,5 @@ frame-scraper-linux
 previous-upload
 /hass-scraper-py/data/data.db
 /hass-scraper-py/playwright/
+/hass-scraper-py/data/playwright/
+/hass-scraper-py/__pycache__/

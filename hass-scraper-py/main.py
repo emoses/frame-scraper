@@ -20,6 +20,7 @@ import scraper
 from frame import Tv
 from db import Db
 from util import mustEnv
+from waiters import Waiter, WaiterSpec, load_waiters
 
 DEFAULT_SCRAPE_DELAY_S = 5*60
 SCRAPE_TIMEOUT_S = 120
@@ -32,8 +33,9 @@ artMode = False
 tvOn = False
 tvStateCond = asyncio.Condition()
 
-class ScraperConfig(TypedDict):
+class ScraperConfig(TypedDict, total=False):
     interval_sec: float
+    waiters: List[WaiterSpec]
 
 class ArtConfig(TypedDict):
     files: List[str]
@@ -56,6 +58,7 @@ class App:
     tv: Tv
     db: Db
     config: Config
+    waiters: List[Waiter]
 
 
 async def hassLoop(app: App) -> None:
@@ -75,7 +78,7 @@ async def scrapeLoop(app: App) -> None:
             async with tvStateCond:
                 await tvStateCond.wait_for(lambda: tvOn and not artMode)
 
-            screenshot = await asyncio.wait_for(scrape(), timeout=SCRAPE_TIMEOUT_S)
+            screenshot = await asyncio.wait_for(scrape(app.waiters), timeout=SCRAPE_TIMEOUT_S)
             next_name = await asyncio.wait_for(app.tv.upload(screenshot), timeout=SCRAPE_TIMEOUT_S)
 
             app.db.add(next_name)
@@ -201,6 +204,9 @@ async def start() -> None:
 
     setup_logging(app.config, logging.getLevelNamesMapping()[logLevel])
 
+    app.waiters = load_waiters(app.config["scraper"].get("waiters"))
+    LOGGER.info("Scrape waiters: %s", [w.name for w in app.waiters])
+
     app.db = Db('/data/data.db')
 
     await asyncio.gather(
@@ -230,14 +236,14 @@ async def connect(token: str, url: str, session: ClientSession) -> asyncio.Task[
     await client.subscribe_entities(tv_on_toggle, [TV_EID])
     return listener
 
-async def scrape() -> bytes:
+async def scrape(waiters: List[Waiter]) -> bytes:
     LOGGER.info("Scraping")
     config = scraper.Config(
         url=mustEnv("FRAME_SCRAPER_URL"),
         username=mustEnv("FRAME_SCRAPER_USERNAME"),
         password=mustEnv("FRAME_SCRAPER_PASSWORD"),
         dashboardPath=mustEnv("FRAME_SCRAPER_DASHBOARD_URL"),
-        wait_for_locator=os.getenv("FRAME_SCRAPER_WAIT_FOR_LOCATOR"),
+        waiters=waiters,
         )
 
     screenshot = await scraper.scrape(config)

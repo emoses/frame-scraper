@@ -8,6 +8,7 @@ import os
 from dotenv import load_dotenv
 
 from util import mustEnv, openb
+from waiters import Waiter, load_waiters
 
 CONTEXT_FILE = '/data/playwright'
 
@@ -19,7 +20,7 @@ class Config:
     password: str
     url: str
     dashboardPath: str
-    wait_for_locator: str | None
+    waiters: list[Waiter] = dataclasses.field(default_factory=list)
 
 async def scrape(
         config: Config,
@@ -51,8 +52,8 @@ async def scrape(
                 await pw.press("Enter")
                 await page.locator("home-assistant").wait_for()
                 await page.goto(f'{config.url}/{config.dashboardPath}')
-            if config.wait_for_locator:
-                await page.locator(config.wait_for_locator).first.wait_for()
+            for waiter in config.waiters:
+                await waiter.run(page)
 
             return await page.screenshot()
         finally:
@@ -77,7 +78,7 @@ async def scrape_main() -> None:
         username=mustEnv("FRAME_SCRAPER_USERNAME"),
         password=mustEnv("FRAME_SCRAPER_PASSWORD"),
         dashboardPath=mustEnv("FRAME_SCRAPER_DASHBOARD_URL"),
-        wait_for_locator=os.getenv("FRAME_SCRAPER_WAIT_FOR_LOCATOR"),
+        waiters=load_waiters(),
         )
 
     file = await asyncio.create_task(scrape(config))
